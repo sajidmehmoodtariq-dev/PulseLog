@@ -32,14 +32,30 @@ $(OBJ_DIR):
 # Optional: refresh data/real_logs.txt from local Linux logs using POSIX /bin/sh
 logs:
 	@mkdir -p data
-	@if command -v journalctl >/dev/null 2>&1 && journalctl -n 200 --no-pager >/dev/null 2>&1; then \
-		journalctl -n 200 --no-pager > data/real_logs.txt; \
-	elif [ -r /var/log/syslog ]; then \
-		tail -n 200 /var/log/syslog > data/real_logs.txt; \
-	elif [ -r /var/log/dpkg.log ]; then \
-		tail -n 200 /var/log/dpkg.log > data/real_logs.txt; \
+	@HOST="$$(hostname 2>/dev/null || uname -n)"; \
+	TMP_FILE="data/.real_logs.tmp"; \
+	: > "$$TMP_FILE"; \
+	if command -v journalctl >/dev/null 2>&1; then \
+		journalctl -b --no-pager 2>/dev/null | grep -F "$$HOST" | tail -n 200 > "$$TMP_FILE"; \
+		if [ "$$(wc -l < "$$TMP_FILE")" -lt 20 ]; then \
+			journalctl --no-pager 2>/dev/null | grep -F "$$HOST" | tail -n 200 > "$$TMP_FILE"; \
+		fi; \
+		if [ "$$(wc -l < "$$TMP_FILE")" -lt 20 ]; then \
+			journalctl -b -n 200 --no-pager 2>/dev/null > "$$TMP_FILE"; \
+		fi; \
+	fi; \
+	if [ ! -s "$$TMP_FILE" ] && [ -r /var/log/syslog ]; then \
+		grep -F "$$HOST" /var/log/syslog 2>/dev/null | tail -n 200 > "$$TMP_FILE"; \
+	fi; \
+	if [ ! -s "$$TMP_FILE" ] && [ -r /var/log/dpkg.log ]; then \
+		tail -n 200 /var/log/dpkg.log 2>/dev/null > "$$TMP_FILE"; \
+	fi; \
+	if [ -s "$$TMP_FILE" ]; then \
+		mv "$$TMP_FILE" data/real_logs.txt; \
+		echo "[PulseLog] Exported $$(wc -l < data/real_logs.txt | tr -d '[:space:]') lines to data/real_logs.txt (host: $$HOST)."; \
 	else \
-		echo "Using existing data/real_logs.txt seed."; \
+		rm -f "$$TMP_FILE"; \
+		echo "[PulseLog] Using existing data/real_logs.txt seed."; \
 	fi
 
 run: all
