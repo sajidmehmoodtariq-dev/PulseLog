@@ -243,10 +243,17 @@ static void *producer_thread_fn(void *arg) {
     SharedState *state = parg->state;
     int line_idx = parg->producer_id % parg->real_log_count;
     uint64_t local_seq = 0;
+    int stress_quota = state->metrics.stress_mode
+        ? (STRESS_TOTAL_LOGS / PRODUCER_THREAD_COUNT)
+        : 0;
 
     while (state->metrics.running) {
-        /* Respect CLI pause command */
-        if (state->metrics.paused) {
+        if (state->metrics.stress_mode && (int)local_seq >= stress_quota) {
+            break;
+        }
+
+        /* Respect CLI pause command (unless in --stress mode) */
+        if (!state->metrics.stress_mode && state->metrics.paused) {
             struct timespec pause_ts = {0, 100000000L}; /* 100 ms */
             nanosleep(&pause_ts, NULL);
             continue;
@@ -292,11 +299,13 @@ static void *producer_thread_fn(void *arg) {
             break;
         }
 
-        /* Pace production: fast burst during spike, steady stream otherwise */
-        struct timespec delay = in_spike
-            ? (struct timespec){0, 25000000L}   /* 25 ms */
-            : (struct timespec){0, 200000000L}; /* 200 ms */
-        nanosleep(&delay, NULL);
+        /* Pace production: full speed in --stress mode, fast burst in spike */
+        if (!state->metrics.stress_mode) {
+            struct timespec delay = in_spike
+                ? (struct timespec){0, 25000000L}   /* 25 ms */
+                : (struct timespec){0, 200000000L}; /* 200 ms */
+            nanosleep(&delay, NULL);
+        }
     }
 
     return NULL;
@@ -340,6 +349,11 @@ void run_producer_subsystem(SharedState *state) {
             errno = rc;
             perror("pthread_join(producer)");
         }
+    }
+
+    if (state->metrics.stress_mode) {
+        state->metrics.flush_requested = 1;
+        state->metrics.stress_done = 1;
     }
 
     printf("[Producers] All %d producer threads joined.\n", created);
