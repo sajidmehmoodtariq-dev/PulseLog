@@ -264,20 +264,66 @@ static void wake_blocked_waiters(SharedState *state) {
     }
 }
 
+/*
+ * Count total newline-delimited log entries across system.log and rotated backups.
+ */
+static uint64_t count_file_lines(const char *path) {
+    FILE *fp = fopen(path, "r");
+    if (fp == NULL) {
+        return 0;
+    }
+    uint64_t lines = 0;
+    int ch;
+    while ((ch = fgetc(fp)) != EOF) {
+        if (ch == '\n') {
+            lines++;
+        }
+    }
+    fclose(fp);
+    return lines;
+}
+
+static uint64_t count_all_system_log_lines(void) {
+    uint64_t total = count_file_lines(SYSTEM_LOG_PATH);
+    char rot_path[64];
+    for (int i = 1; i <= MAX_ROTATED_FILES; i++) {
+        snprintf(rot_path, sizeof(rot_path), "%s.%d", SYSTEM_LOG_PATH, i);
+        total += count_file_lines(rot_path);
+    }
+    return total;
+}
+
+static void clear_previous_system_logs(void) {
+    unlink(SYSTEM_LOG_PATH);
+    char rot_path[64];
+    for (int i = 1; i <= MAX_ROTATED_FILES; i++) {
+        snprintf(rot_path, sizeof(rot_path), "%s.%d", SYSTEM_LOG_PATH, i);
+        unlink(rot_path);
+    }
+}
+
 int main(int argc, char *argv[]) {
     int sync_enabled = 1;
+    int stress_mode = 0;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--no-sync") == 0) {
             sync_enabled = 0;
+        } else if (strcmp(argv[i], "--stress") == 0) {
+            stress_mode = 1;
         } else {
-            fprintf(stderr, "Usage: %s [--no-sync]\n", argv[0]);
+            fprintf(stderr, "Usage: %s [--no-sync] [--stress]\n", argv[0]);
             return EXIT_FAILURE;
         }
     }
 
-    printf("[PulseLog] Starting coordinator (sync=%s)...\n",
-           sync_enabled ? "ENABLED" : "DISABLED (--no-sync)");
+    printf("[PulseLog] Starting coordinator (sync=%s, stress=%s)...\n",
+           sync_enabled ? "ENABLED" : "DISABLED (--no-sync)",
+           stress_mode ? "ON (5000 logs)" : "OFF");
+
+    if (stress_mode) {
+        clear_previous_system_logs();
+    }
 
     if (setup_signal_handlers() != 0) {
         return EXIT_FAILURE;
@@ -287,6 +333,7 @@ int main(int argc, char *argv[]) {
     if (state == NULL) {
         return EXIT_FAILURE;
     }
+    state->metrics.stress_mode = stress_mode;
 
     /* Clean up any stale named semaphores before creating fresh ones */
     if (sem_unlink(SEM_LOG_NAME) == -1 && errno != ENOENT) {
@@ -405,10 +452,28 @@ int main(int argc, char *argv[]) {
         perror("parent close(alert_fd[1])");
     }
 
-    /* Coordinator waits for SIGINT (shutdown_flag) or CLI 'quit' (running == 0) */
+    /* Coordinator waits for SIGINT, CLI 'quit', or --stress completion + drain */
     if (spawned == total_children) {
+        struct timespec drain_start = {0, 0};
+        int draining = 0;
+
         while (!shutdown_flag && state->metrics.running) {
-            struct timespec ts = {0, 100000000L}; /* 100 ms */
+            if (stress_mode && state->metrics.stress_done) {
+                if (state->ring.count <= 0) {
+                    break;
+                }
+                if (!draining) {
+                    clock_gettime(CLOCK_MONOTONIC, &drain_start);
+                    draining = 1;
+                } else {
+                    struct timespec now_ts;
+                    clock_gettime(CLOCK_MONOTONIC, &now_ts);
+                    if ((now_ts.tv_sec - drain_start.tv_sec) >= 2) {
+                        break;
+                    }
+                }
+            }
+            struct timespec ts = {0, 50000000L}; /* 50 ms */
             nanosleep(&ts, NULL);
         }
     }
@@ -427,6 +492,24 @@ int main(int argc, char *argv[]) {
             perror("waitpid");
             break;
         }
+    }
+
+    if (stress_mode) {
+        uint64_t total_lines = count_all_system_log_lines();
+        uint64_t prod = state->metrics.total_produced;
+        uint64_t cons = state->metrics.total_consumed;
+        int ok = (prod == STRESS_TOTAL_LOGS && cons == prod && total_lines == prod);
+
+        printf("\n========================================================================\n");
+        printf("  PulseLog --stress Integrity Summary (Target: %d logs)\n", STRESS_TOTAL_LOGS);
+        printf("========================================================================\n");
+        printf("  total_produced        : %lu\n", (unsigned long)prod);
+        printf("  total_consumed        : %lu\n", (unsigned long)cons);
+        printf("  system.log* lines     : %lu\n", (unsigned long)total_lines);
+        printf("  rotations_count       : %lu\n", (unsigned long)state->metrics.rotations_count);
+        printf("  dropped_or_corrupted  : %lu\n", (unsigned long)state->metrics.dropped_or_corrupted);
+        printf("  Integrity Check       : %s\n", ok ? "PASS (100%% lossless)" : "MISMATCH");
+        printf("========================================================================\n");
     }
 
     /* Close and unlink named POSIX semaphores */

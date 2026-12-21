@@ -43,6 +43,7 @@
 #define DEFAULT_PRODUCERS    3           /* Default producer threads in producer process */
 #define DEFAULT_WORKERS      2           /* Default worker child processes */
 #define MAX_ROTATED_FILES    5           /* Keep up to 5 rotated system.log backups */
+#define STRESS_TOTAL_LOGS    5000        /* Total log entries produced in --stress mode */
 
 /* POSIX IPC object names (visible under /dev/shm on Linux) */
 #define SHM_NAME             "/pulselog_shm"
@@ -109,6 +110,8 @@ typedef struct {
     struct timespec last_alert_time;             /* Used by cooldown rate-limiter */
 
     int             sync_enabled;                /* 1 = normal mutex/cond; 0 = --no-sync demo */
+    int             stress_mode;                 /* 1 = --stress 5000-log benchmark */
+    int             stress_done;                 /* 1 = producers finished 5000 entries */
     int             paused;                      /* 1 = producers paused via CLI */
     int             spike_requested;             /* >0 = inject burst of ERROR logs */
     int             flush_requested;             /* 1 = CLI requested immediate log flush */
