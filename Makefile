@@ -9,11 +9,7 @@ SRC_DIR := src
 OBJ_DIR := build
 INC_DIR := include
 
-SRCS := \
-	$(SRC_DIR)/main_coordinator.c \
-	$(SRC_DIR)/producer_ringbuf.c \
-	$(SRC_DIR)/worker_rotator.c \
-	$(SRC_DIR)/alert_cli.c
+SRCS := $(wildcard $(SRC_DIR)/*.c)
 
 OBJS := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/%.o,$(SRCS))
 DEPS := $(INC_DIR)/shared_defs.h
