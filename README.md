@@ -1,61 +1,46 @@
-# PulseLog — Multi-Client Log Aggregator & Anomaly Alert Engine
+# PulseLog — Phase 2 (Synchronization, IPC Pipe & File Rotation)
 
-**PulseLog** is a pure C (POSIX / Linux) multi-process and multi-threaded log ingestion, anomaly detection, and log rotation engine built for our 5th-semester Operating Systems course project on Ubuntu / WSL.
-
-It demonstrates core OS primitives—POSIX shared memory (`shm_open`, `mmap`), process-shared mutexes and condition variables (`pthread_mutex_t`, `pthread_cond_t`), named semaphores (`sem_open`), anonymous IPC pipes (`pipe`), process lifecycle (`fork`, `waitpid`), signal handling (`sigaction`), `select()` I/O multiplexing, and size-based log rotation (`fstat`, `rename`)—with zero external libraries or GUI frameworks.
+**Phase 2** builds on Phase 1 by adding full cross-process synchronization, IPC anomaly alerting, size-based log rotation, and an unsynchronized race-condition demo (`--no-sync`).
 
 ---
 
-## Group 4 Team & File-per-Student Architecture
+## Group 4 Team & Phase 2 Responsibilities
 
-| Team Member | Assigned File | Responsibilities & OS Primitives |
+| Team Member | Assigned File | Phase 2 Responsibilities |
 | :--- | :--- | :--- |
-| **Sajid Mahmood Tariq** | `src/main_coordinator.c` | Creates and maps POSIX shared memory (`shm_open`, `ftruncate`, `mmap`), initializes named semaphores (`sem_open`) and the unnamed IPC `pipe()`, forks the producer, worker, and alert/CLI child processes, traps `SIGINT`/`SIGTERM` via `sigaction()`, orchestrates `--stress` and `--no-sync` modes, and performs deterministic teardown (`waitpid`, `munmap`, `shm_unlink`, `sem_close`, `sem_unlink`). |
-| **Mian Saadullah** | `src/producer_ringbuf.c` | Spawns 4 producer threads (`pthread_create`) simulating `auth-svc`, `payment-api`, `db-shard`, and `gateway`, loads real Linux log lines from `data/real_logs.txt`, implements bounded `ringbuf_push()` using `PTHREAD_PROCESS_SHARED` mutex/condvars (`not_full` / `not_empty`), supports `--no-sync` race-condition demonstration, and runs the 5,000-log `--stress` burst. |
-| **Muhammad Junaid** | `src/worker_rotator.c` | Runs inside 2 forked worker child processes, implements `ringbuf_pop()`, tracks a rolling 20-log error-rate sliding window (`ERROR`/`CRIT > 20%`) to emit `AlertMsg` structs over `alert_fd[1]`, and writes formatted logs to `system.log` via POSIX `open()`/`write()` under `sem_wait()`/`sem_post()` with `fstat()` + `rename()` rotation at `51200` bytes. |
-| **Adeel Masih** | `src/alert_cli.c` | Runs the Alert Engine & Interactive CLI child process, multiplexes `alert_fd[0]` and `STDIN_FILENO` with `select()`, enforces a 3-second per-service cooldown rate-limiter using `sem_wait()` + `clock_gettime(CLOCK_MONOTONIC, ...)` before writing `alerts.log`, renders a live ANSI terminal dashboard, and handles `pause`, `resume`, `spike`, `flush`, `stats`, and `quit`. |
-
-**Shared Infrastructure:**
-- `include/shared_defs.h` — Shared structs (`LogEntry`, `RingBuffer`, `SystemMetrics`, `SharedState`, `AlertMsg`), constants (`BUFFER_SIZE 64`, `MAX_LOG_SIZE 51200`), and module prototypes.
-- `Makefile` — Strict build using `gcc -Wall -Wextra -Werror -pthread -Iinclude` and `-pthread -lrt`.
-- `data/real_logs.txt` — Real Linux log lines (pre-seeded; refreshable via `make logs`).
+| **Sajid Mahmood Tariq** | `src/main_coordinator.c` | Manages POSIX shared memory (`shm_open`, `ftruncate`, `mmap`), named semaphores (`log_file_sem`, `alert_sem`), unnamed IPC `pipe(alert_fd)`, `--no-sync` flag, `sigaction()` shutdown, `waitpid()`, and IPC cleanup. |
+| **Mian Saadullah** | `src/producer_ringbuf.c` | Runs 4 producer threads (`pthread_create`) pushing `data/real_logs.txt` lines into `RingBuffer` with `PTHREAD_PROCESS_SHARED` mutex & `not_full`/`not_empty` condition variables, plus `--no-sync` mode. |
+| **Muhammad Junaid** | `src/worker_rotator.c` | Pops entries via `ringbuf_pop()`, evaluates a rolling 20-log error-rate window (`ERROR`/`CRIT > 20%`) to send `AlertMsg` structs over `alert_fd[1]`, and writes `system.log` under `log_file_sem` with `fstat()` + `rename()` rotation at `51200` bytes. |
+| **Adeel Masih** | `src/alert_cli.c` | Reads `AlertMsg` structs from `alert_fd[0]`, enforces a 3-second per-service cooldown using `sem_wait(alert_sem)` and `clock_gettime(CLOCK_MONOTONIC, ...)` before writing `alerts.log`, and provides a simple `stats` / `quit` CLI. |
 
 ---
 
-## Repository Branches
+## Synchronization & IPC Primitives Used
 
-| Branch | Scope |
-| :--- | :--- |
-| `phase-1` | **Phase 1:** Core processes (`fork`), producer threads (`pthread_create`), POSIX shared memory (`shm_open`/`mmap`), `sigaction()` cleanup, and basic file logging. |
-| `phase-2` | **Phase 2:** Phase 1 + `PTHREAD_PROCESS_SHARED` mutex/condvar synchronization, named semaphores, IPC `pipe()` alerts with 3-second cooldown, `fstat()`/`rename()` log rotation, and `--no-sync` demo. |
-| `main` | **Full Project (Phases 1–3):** Complete Phase 1 & 2 features + live ANSI terminal dashboard (`select()`), interactive CLI commands (`pause`, `resume`, `spike`, `flush`, `stats`, `quit`), and `--stress` 5,000-log integrity benchmark. |
+- **POSIX Shared Memory (`shm_open`, `ftruncate`, `mmap`):** Shares `RingBuffer` and `SystemMetrics` across coordinator, producer, worker, and alert processes.
+- **Process-Shared Mutex & Condition Variables (`PTHREAD_PROCESS_SHARED`):** `rb->mutex`, `rb->not_full`, and `rb->not_empty` coordinate bounded buffer access across processes.
+- **Named POSIX Semaphores (`sem_open`):** `log_file_sem` serializes `system.log` writes and rotations; `alert_sem` serializes `alerts.log` cooldown checks and writes.
+- **Unnamed IPC Pipe (`pipe(alert_fd)`):** Streams fixed-size `AlertMsg` structs from workers to the Alert Engine.
 
 ---
 
-## Build & Run (Ubuntu / WSL)
+## Build & Manual Verification (Ubuntu / WSL)
 
-1. **(Optional) Refresh `data/real_logs.txt` from local Linux logs:**
+1. **Compile:**
    ```bash
-   make logs
+   make clean && make
    ```
 
-2. **Compile with strict flags:**
-   ```bash
-   make
-   ```
-
-3. **Run Interactive Mode (Live ANSI Dashboard + CLI):**
+2. **Run:**
    ```bash
    ./pulselog
-   ```
-   Interactive commands: `pause`, `resume`, `spike`, `flush`, `stats`, `quit`.
-
-4. **Run 5,000-Log Stress Benchmark:**
-   ```bash
-   ./pulselog --stress
-   ```
-
-5. **Run Unsynchronized Race-Condition Demo:**
-   ```bash
+   # Or demonstrate unsynchronized race anomalies:
    ./pulselog --no-sync
+   ```
+   Use `stats` to inspect counters and `quit` (or `Ctrl+C`) to exit.
+
+3. **Verify Log Rotation & Alert Rate-Limiting:**
+   ```bash
+   ls -lh system.log*
+   cat alerts.log
    ```

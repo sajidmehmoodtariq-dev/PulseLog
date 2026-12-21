@@ -243,36 +243,8 @@ static void *producer_thread_fn(void *arg) {
     SharedState *state = parg->state;
     int line_idx = parg->producer_id % parg->real_log_count;
     uint64_t local_seq = 0;
-    int stress_quota = state->metrics.stress_mode
-        ? (STRESS_TOTAL_LOGS / PRODUCER_THREAD_COUNT)
-        : 0;
 
     while (state->metrics.running) {
-        if (state->metrics.stress_mode && (int)local_seq >= stress_quota) {
-            break;
-        }
-
-        /* Respect CLI pause command (unless in --stress mode) */
-        if (!state->metrics.stress_mode && state->metrics.paused) {
-            struct timespec pause_ts = {0, 100000000L}; /* 100 ms */
-            nanosleep(&pause_ts, NULL);
-            continue;
-        }
-
-        int in_spike = 0;
-        if (state->metrics.sync_enabled) {
-            if (pthread_mutex_lock(&state->metrics_mutex) == 0) {
-                if (state->metrics.spike_requested > 0) {
-                    state->metrics.spike_requested--;
-                    in_spike = 1;
-                }
-                pthread_mutex_unlock(&state->metrics_mutex);
-            }
-        } else if (state->metrics.spike_requested > 0) {
-            state->metrics.spike_requested--;
-            in_spike = 1;
-        }
-
         LogEntry entry;
         memset(&entry, 0, sizeof(entry));
         entry.seq_id = ++local_seq;
@@ -283,29 +255,17 @@ static void *producer_thread_fn(void *arg) {
             perror("clock_gettime(producer)");
         }
 
-        if (in_spike) {
-            entry.level = (local_seq % 3 == 0) ? LOG_CRIT : LOG_ERROR;
-            snprintf(entry.message, MAX_LOG_LINE,
-                     "SPIKE ALERT [%s]: upstream timeout / connection pool exhausted (seq=%lu)",
-                     parg->source_name, (unsigned long)local_seq);
-        } else {
-            const char *raw = parg->real_logs[line_idx];
-            entry.level = classify_log_level(raw);
-            snprintf(entry.message, MAX_LOG_LINE, "%s", raw);
-            line_idx = (line_idx + 1) % parg->real_log_count;
-        }
+        const char *raw = parg->real_logs[line_idx];
+        entry.level = classify_log_level(raw);
+        snprintf(entry.message, MAX_LOG_LINE, "%s", raw);
+        line_idx = (line_idx + 1) % parg->real_log_count;
 
         if (ringbuf_push(state, &entry) != 0) {
             break;
         }
 
-        /* Pace production: full speed in --stress mode, fast burst in spike */
-        if (!state->metrics.stress_mode) {
-            struct timespec delay = in_spike
-                ? (struct timespec){0, 25000000L}   /* 25 ms */
-                : (struct timespec){0, 200000000L}; /* 200 ms */
-            nanosleep(&delay, NULL);
-        }
+        struct timespec delay = {0, 200000000L}; /* 200 ms */
+        nanosleep(&delay, NULL);
     }
 
     return NULL;
@@ -349,11 +309,6 @@ void run_producer_subsystem(SharedState *state) {
             errno = rc;
             perror("pthread_join(producer)");
         }
-    }
-
-    if (state->metrics.stress_mode) {
-        state->metrics.flush_requested = 1;
-        state->metrics.stress_done = 1;
     }
 
     printf("[Producers] All %d producer threads joined.\n", created);

@@ -198,13 +198,6 @@ int write_system_log_with_rotation(SharedState *state, sem_t *log_sem, const Log
         }
     }
 
-    if (state->metrics.flush_requested) {
-        if (fsync(fd) == -1) {
-            perror("fsync(system.log)");
-        }
-        state->metrics.flush_requested = 0;
-    }
-
     struct stat st;
     int need_rotate = 0;
     if (fstat(fd, &st) == -1) {
