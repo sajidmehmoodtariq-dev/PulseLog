@@ -324,37 +324,57 @@ int main(int argc, char *argv[]) {
         return EXIT_FAILURE;
     }
 
-    const int total_children = DEFAULT_WORKERS + 1;
-    pid_t child_pids[DEFAULT_WORKERS + 1];
+    const int total_children = DEFAULT_WORKERS + 2;
+    pid_t child_pids[DEFAULT_WORKERS + 2];
     int spawned = 0;
 
+    /* Fork 1 producer child process (runs the 4 producer pthreads) */
+    pid_t prod_pid = fork();
+    if (prod_pid == -1) {
+        perror("fork(producer)");
+        wake_blocked_waiters(state);
+    } else if (prod_pid == 0) {
+        /* Producer child: does not use the alert pipe */
+        close(alert_fd[0]);
+        close(alert_fd[1]);
+        run_producer_subsystem(state);
+        sem_close(alert_sem);
+        sem_close(log_file_sem);
+        munmap(state, sizeof(SharedState));
+        _exit(EXIT_SUCCESS);
+    } else {
+        child_pids[spawned++] = prod_pid;
+    }
+
     /* Fork 2 worker child processes */
-    for (int i = 0; i < DEFAULT_WORKERS; i++) {
-        pid_t pid = fork();
-        if (pid == -1) {
-            perror("fork(worker)");
-            wake_blocked_waiters(state);
-            break;
-        }
-        if (pid == 0) {
-            /* Worker child: close unused read end of alert pipe */
-            if (close(alert_fd[0]) == -1) {
-                perror("worker close(alert_fd[0])");
+    if (spawned == 1) {
+        for (int i = 0; i < DEFAULT_WORKERS; i++) {
+            pid_t pid = fork();
+            if (pid == -1) {
+                perror("fork(worker)");
+                wake_blocked_waiters(state);
+                break;
             }
-            run_worker_process(state, alert_fd[1], log_file_sem);
-            if (close(alert_fd[1]) == -1) {
-                perror("worker close(alert_fd[1])");
+            if (pid == 0) {
+                /* Worker child: close unused read end of alert pipe */
+                if (close(alert_fd[0]) == -1) {
+                    perror("worker close(alert_fd[0])");
+                }
+                run_worker_process(state, alert_fd[1], log_file_sem);
+                if (close(alert_fd[1]) == -1) {
+                    perror("worker close(alert_fd[1])");
+                }
+                sem_close(alert_sem);
+                sem_close(log_file_sem);
+                munmap(state, sizeof(SharedState));
+                _exit(EXIT_SUCCESS);
             }
-            sem_close(alert_sem);
-            sem_close(log_file_sem);
-            munmap(state, sizeof(SharedState));
-            _exit(EXIT_SUCCESS);
+            child_pids[spawned++] = pid;
         }
-        child_pids[spawned++] = pid;
     }
 
     /* Fork 1 alert/CLI child process */
-    if (spawned == DEFAULT_WORKERS) {
+    if (spawned == DEFAULT_WORKERS + 1) {
         pid_t alert_pid = fork();
         if (alert_pid == -1) {
             perror("fork(alert_cli)");
@@ -385,9 +405,12 @@ int main(int argc, char *argv[]) {
         perror("parent close(alert_fd[1])");
     }
 
-    /* Run producer subsystem in coordinator process if all children spawned */
+    /* Coordinator waits for SIGINT (shutdown_flag) or CLI 'quit' (running == 0) */
     if (spawned == total_children) {
-        run_producer_subsystem(state);
+        while (!shutdown_flag && state->metrics.running) {
+            struct timespec ts = {0, 100000000L}; /* 100 ms */
+            nanosleep(&ts, NULL);
+        }
     }
 
     /* Graceful shutdown: signal all processes & wake any blocked condition waiters */
