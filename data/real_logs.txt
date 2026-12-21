@@ -1,0 +1,30 @@
+2026-12-21T10:00:01Z localhost systemd[1]: Started PulseLog Daemon Service.
+2026-12-21T10:00:03Z localhost kernel: [    0.000000] Linux version 5.15.153.1-microsoft-standard-WSL2
+2026-12-21T10:00:05Z localhost sshd[1042]: Accepted publickey for ubuntu from 192.168.1.14 port 54122 ssh2
+2026-12-21T10:00:08Z localhost systemd-journald[312]: Runtime journal (/run/log/journal) is 8.0M, max 192.0M.
+2026-12-21T10:00:11Z localhost cron[889]: (root) CMD (   cd / && run-parts --report /etc/cron.hourly)
+2026-12-21T10:00:14Z localhost kernel: [   14.221045] EXT4-fs (sdb): mounted filesystem with ordered data mode
+2026-12-21T10:00:17Z localhost dbus-daemon[410]: [system] Successfully activated service 'org.freedesktop.timedate1'
+2026-12-21T10:00:20Z localhost sshd[1088]: Failed password for invalid user admin from 10.0.2.99 port 49812 ssh2
+2026-12-21T10:00:22Z localhost NetworkManager[502]: <info>  [1734775222.4112] device (eth0): state change: config -> ip-config
+2026-12-21T10:00:25Z localhost kernel: [   25.881920] TCP: eth0: Driver has suspect GRO implementation, TCP performance may be degraded.
+2026-12-21T10:00:28Z localhost sudo[1120]:   ubuntu : TTY=pts/0 ; PWD=/home/ubuntu ; USER=root ; COMMAND=/usr/bin/apt update
+2026-12-21T10:00:31Z localhost apt[1125]: WARN: Temporary failure resolving 'archive.ubuntu.com'
+2026-12-21T10:00:34Z localhost systemd[1]: Starting Daily apt download activities...
+2026-12-21T10:00:37Z localhost nginx[1201]: [error] 1201#1201: *42 connect() failed (111: Connection refused) while connecting to upstream
+2026-12-21T10:00:40Z localhost postgres[1304]: ERROR: duplicate key value violates unique constraint "users_pkey"
+2026-12-21T10:00:43Z localhost systemd[1]: Finished Daily apt download activities.
+2026-12-21T10:00:46Z localhost kernel: [   46.110234] Out of memory: Killed process 1490 (python3) total-vm:2048120kB
+2026-12-21T10:00:49Z localhost sshd[1502]: Connection closed by authenticating user root 10.0.2.99 port 51200 [preauth]
+2026-12-21T10:00:52Z localhost systemd[1]: Reloaded OpenBSD Secure Shell server.
+2026-12-21T10:00:55Z localhost dockerd[1600]: time="2026-12-21T10:00:55Z" level=info msg="Container healthcheck passed"
+2026-12-21T10:01:02Z localhost systemd[1]: Starting Cleanup of Temporary Directories...
+2026-12-21T10:01:05Z localhost kernel: [   65.340112] audit: type=1400 apparmor="STATUS" operation="profile_load" name="usr.sbin.tcpdump"
+2026-12-21T10:01:09Z localhost nginx[1201]: 192.168.1.50 - - "GET /api/v1/health HTTP/1.1" 200 42
+2026-12-21T10:01:12Z localhost postgres[1304]: LOG: checkpoint complete: wrote 128 buffers (0.8%); 0 WAL file(s) added
+2026-12-21T10:01:16Z localhost sshd[1644]: Accepted password for deploy from 192.168.1.25 port 60114 ssh2
+2026-12-21T10:01:20Z localhost redis-server[712]: * Background saving terminated with success
+2026-12-21T10:01:24Z localhost kernel: [   84.991204] TCP: request_sock_TCP: Possible SYN flooding on port 80. Sending cookies.
+2026-12-21T10:01:28Z localhost nginx[1201]: [warn] 1201#1201: *88 an upstream response is buffered to a temporary file
+2026-12-21T10:01:32Z localhost systemd[1]: Finished Cleanup of Temporary Directories.
+2026-12-21T10:01:36Z localhost dockerd[1600]: time="2026-12-21T10:01:36Z" level=error msg="Handler for GET /containers/json returned error"
