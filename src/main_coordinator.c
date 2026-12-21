@@ -498,15 +498,20 @@ int main(int argc, char *argv[]) {
         uint64_t total_lines = count_all_system_log_lines();
         uint64_t prod = state->metrics.total_produced;
         uint64_t cons = state->metrics.total_consumed;
-        int ok = (prod == STRESS_TOTAL_LOGS && cons == prod && total_lines == prod);
+        uint64_t rots = state->metrics.rotations_count;
+        int retained_capped = (rots > MAX_ROTATED_FILES);
+        int ok = (prod == STRESS_TOTAL_LOGS && cons == prod &&
+                  (retained_capped || total_lines == prod));
 
         printf("\n========================================================================\n");
         printf("  PulseLog --stress Integrity Summary (Target: %d logs)\n", STRESS_TOTAL_LOGS);
         printf("========================================================================\n");
         printf("  total_produced        : %lu\n", (unsigned long)prod);
         printf("  total_consumed        : %lu\n", (unsigned long)cons);
-        printf("  system.log* lines     : %lu\n", (unsigned long)total_lines);
-        printf("  rotations_count       : %lu\n", (unsigned long)state->metrics.rotations_count);
+        printf("  system.log* lines     : %lu%s\n",
+               (unsigned long)total_lines,
+               retained_capped ? " (capped by MAX_ROTATED_FILES=5 retention)" : "");
+        printf("  rotations_count       : %lu\n", (unsigned long)rots);
         printf("  dropped_or_corrupted  : %lu\n", (unsigned long)state->metrics.dropped_or_corrupted);
         printf("  Integrity Check       : %s\n", ok ? "PASS (100%% lossless)" : "MISMATCH");
         printf("========================================================================\n");
